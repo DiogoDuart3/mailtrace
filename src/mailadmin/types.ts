@@ -44,7 +44,8 @@ export interface MailAdminDriver {
     username: string,
     input: { name?: string; quotaMb?: number; active?: boolean; password?: string; forwardings?: string[]; keepCopy?: boolean },
   ): Promise<void>;
-  deleteMailbox(username: string): Promise<void>;
+  deleteMailbox(username: string, deletedBy?: string): Promise<void>;
+  isMailboxActive(username: string): Promise<boolean>;
   listAliases(domain?: string): Promise<AliasItem[]>;
   createAlias(input: { local: string; domain: string; targets: string[]; name?: string }): Promise<AliasItem>;
   updateAlias(address: string, input: { targets: string[]; name?: string; active: boolean }): Promise<void>;

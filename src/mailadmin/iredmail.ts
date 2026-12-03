@@ -317,15 +317,41 @@ export class IRedMailDriver implements MailAdminDriver {
     });
   }
 
-  async deleteMailbox(username: string): Promise<void> {
+  async deleteMailbox(username: string, deletedBy = "mailtrace"): Promise<void> {
     const sql = this.client();
     const address = normalizeEmail(username);
     await sql.begin(async (tx) => {
       const q = tx as unknown as ReturnType<typeof postgres>;
+      const [mb] = await q<
+        Array<{ domain: string; storagebasedirectory: string; storagenode: string; maildir: string }>
+      >`
+        SELECT domain, storagebasedirectory, storagenode, maildir
+        FROM mailbox WHERE username = ${address} LIMIT 1
+      `;
+      if (!mb) throw new Error(`Mailbox ${address} not found.`);
+
+      const [used] = await q<Array<{ bytes: number; messages: number }>>`
+        SELECT bytes, messages FROM used_quota WHERE username = ${address} LIMIT 1
+      `;
+      const fullMaildir = `${mb.storagebasedirectory.replace(/\/+$/, "")}/${mb.storagenode}/${mb.maildir}`;
+
+      await q`
+        INSERT INTO deleted_mailboxes (username, domain, maildir, bytes, messages, admin)
+        VALUES (${address}, ${mb.domain}, ${fullMaildir}, ${used?.bytes ?? 0}, ${used?.messages ?? 0}, ${deletedBy})
+      `;
       await q`DELETE FROM forwardings WHERE address = ${address} OR forwarding = ${address}`;
       await q`DELETE FROM used_quota WHERE username = ${address}`;
       await q`DELETE FROM mailbox WHERE username = ${address}`;
     });
+  }
+
+  async isMailboxActive(username: string): Promise<boolean> {
+    const sql = this.client();
+    const address = normalizeEmail(username);
+    const rows = await sql<Array<{ active: number }>>`
+      SELECT active FROM mailbox WHERE username = ${address} AND active = 1 LIMIT 1
+    `;
+    return rows.length > 0;
   }
 
   async listAliases(domain?: string): Promise<AliasItem[]> {
@@ -370,6 +396,17 @@ export class IRedMailDriver implements MailAdminDriver {
     }
 
     const address = `${local}@${domain}`;
+    const existing = await sql<Array<{ exists: number }>>`
+      SELECT 1 AS exists FROM mailbox WHERE username = ${address}
+      UNION ALL
+      SELECT 1 FROM alias WHERE address = ${address}
+      UNION ALL
+      SELECT 1 FROM forwardings WHERE address = ${address}
+      LIMIT 1
+    `;
+    if (existing.length > 0) {
+      throw new Error(`Address ${address} is already in use.`);
+    }
     const displayName = (input.name || "").trim() || local;
 
     await sql.begin(async (tx) => {

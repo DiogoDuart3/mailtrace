@@ -5,6 +5,7 @@ export interface AdminUser {
   id: string;
   email: string;
   name: string;
+  totp_enabled: boolean;
   created_at: string;
 }
 
@@ -61,20 +62,35 @@ export async function createAdmin(
     name.trim() || "Admin",
     hash,
   );
-  return db
-    .query<AdminUser, [string]>("SELECT id, email, name, created_at FROM admins WHERE id = ?")
+  const row = db
+    .query<{ id: string; email: string; name: string; totp_enabled: number; created_at: string }, [string]>(
+      "SELECT id, email, name, totp_enabled, created_at FROM admins WHERE id = ?",
+    )
     .get(id)!;
+  return { ...row, totp_enabled: Boolean(row.totp_enabled) };
 }
 
 export async function verifyAdminCredentials(
   db: AppDb,
   email: string,
   password: string,
-): Promise<AdminUser | null> {
+): Promise<(AdminUser & { totp_secret: string; recovery_codes: string[] }) | null> {
   const normalized = email.trim().toLowerCase();
   const row = db
-    .query<AdminUser & { password_hash: string }, [string]>(
-      "SELECT id, email, name, password_hash, created_at FROM admins WHERE email = ?",
+    .query<
+      {
+        id: string;
+        email: string;
+        name: string;
+        password_hash: string;
+        totp_secret: string;
+        totp_enabled: number;
+        recovery_codes: string;
+        created_at: string;
+      },
+      [string]
+    >(
+      "SELECT id, email, name, password_hash, totp_secret, totp_enabled, recovery_codes, created_at FROM admins WHERE email = ?",
     )
     .get(normalized);
 
@@ -82,7 +98,51 @@ export async function verifyAdminCredentials(
   const ok = await Bun.password.verify(password, row.password_hash);
   if (!ok) return null;
 
-  return { id: row.id, email: row.email, name: row.name, created_at: row.created_at };
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    totp_enabled: Boolean(row.totp_enabled),
+    totp_secret: row.totp_secret || "",
+    recovery_codes: JSON.parse(row.recovery_codes || "[]") as string[],
+    created_at: row.created_at,
+  };
+}
+
+export function setPendingTotpSecret(db: AppDb, adminId: string, secret: string): void {
+  db.query("UPDATE admins SET totp_secret = ? WHERE id = ? AND totp_enabled = 0").run(secret, adminId);
+}
+
+export function getAdminTotpState(db: AppDb, adminId: string): { totp_secret: string; totp_enabled: boolean } | null {
+  const row = db
+    .query<{ totp_secret: string; totp_enabled: number }, [string]>(
+      "SELECT totp_secret, totp_enabled FROM admins WHERE id = ?",
+    )
+    .get(adminId);
+  if (!row) return null;
+  return { totp_secret: row.totp_secret || "", totp_enabled: Boolean(row.totp_enabled) };
+}
+
+export function enableAdminTotp(db: AppDb, adminId: string, recoveryCodes: string[]): void {
+  const hashed = recoveryCodes.map((c) => sha256(c.trim().toUpperCase()));
+  db.query("UPDATE admins SET totp_enabled = 1, recovery_codes = ? WHERE id = ?").run(
+    JSON.stringify(hashed),
+    adminId,
+  );
+}
+
+export function consumeRecoveryCode(db: AppDb, adminId: string, code: string): boolean {
+  const row = db
+    .query<{ recovery_codes: string }, [string]>("SELECT recovery_codes FROM admins WHERE id = ?")
+    .get(adminId);
+  if (!row) return false;
+  const list = JSON.parse(row.recovery_codes || "[]") as string[];
+  const targetHash = sha256(code.trim().toUpperCase());
+  const idx = list.indexOf(targetHash);
+  if (idx === -1) return false;
+  list.splice(idx, 1);
+  db.query("UPDATE admins SET recovery_codes = ? WHERE id = ?").run(JSON.stringify(list), adminId);
+  return true;
 }
 
 export function createSession(db: AppDb, adminId: string, ttlDays = 14): string {
@@ -101,8 +161,8 @@ export function getAdminBySession(db: AppDb, token: string | undefined): AdminUs
   if (!token) return null;
   const tokenHash = sha256(token);
   const row = db
-    .query<AdminUser & { expires_at: string }, [string]>(
-      `SELECT a.id, a.email, a.name, a.created_at, s.expires_at
+    .query<{ id: string; email: string; name: string; totp_enabled: number; created_at: string; expires_at: string }, [string]>(
+      `SELECT a.id, a.email, a.name, a.totp_enabled, a.created_at, s.expires_at
        FROM sessions s
        JOIN admins a ON a.id = s.admin_id
        WHERE s.token_hash = ?`,
@@ -115,7 +175,13 @@ export function getAdminBySession(db: AppDb, token: string | undefined): AdminUs
     return null;
   }
 
-  return { id: row.id, email: row.email, name: row.name, created_at: row.created_at };
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    totp_enabled: Boolean(row.totp_enabled),
+    created_at: row.created_at,
+  };
 }
 
 export function revokeSession(db: AppDb, token: string | undefined): void {

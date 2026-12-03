@@ -1,7 +1,7 @@
 export interface AuthStatus {
   needsSetup: boolean;
   authenticated: boolean;
-  admin: { id: string; email: string; name: string } | null;
+  admin: { id: string; email: string; name: string; totp_enabled: boolean } | null;
   features: {
     mailAdminConfigured: boolean;
     mailAdminDriver: string;

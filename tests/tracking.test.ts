@@ -4,6 +4,7 @@ import { loadConfig } from "../src/config";
 import { createDatabase } from "../src/db";
 import { generateWebmailSsoToken, hashIredmailPassword, IRedMailDriver } from "../src/mailadmin/iredmail";
 import { UpstreamMailer } from "../src/relay/mailer";
+import { generateTotpCode } from "../src/totp";
 import { rewriteHtmlForTracking } from "../src/tracking/rewriter";
 import { TrackingService } from "../src/tracking/service";
 import { classifyUserAgent } from "../src/tracking/ua";
@@ -176,5 +177,102 @@ describe("End-to-end API, tracking pixel, click redirect & webhooks", () => {
 
     const token = generateWebmailSsoToken("user@example.com", "sso-secret");
     expect(token.split(".")).toHaveLength(2);
+  });
+
+  test("2FA TOTP setup, login challenge, recovery code, and Webmail SSO 2FA enforcement", async () => {
+    const config = loadConfig({
+      APP_URL: "https://track.example.com",
+      APP_SECRET: "test-secret",
+      DATABASE_PATH: ":memory:",
+      SMTP_RELAY_ENABLED: "false",
+      WEBMAIL_URL: "https://webmail.example.com",
+      WEBMAIL_SSO_SECRET: "sso-secret-123",
+    });
+    const db = createDatabase(":memory:");
+    const tracking = new TrackingService(db, config);
+    const mailer = new UpstreamMailer(config);
+    const mailAdmin: import("../src/mailadmin/types").MailAdminDriver = {
+      driverName: "mock",
+      isConfigured: () => true,
+      listDomains: async () => [],
+      setCatchAll: async () => {},
+      listMailboxes: async () => [],
+      createMailbox: async () => { throw new Error("unused"); },
+      updateMailbox: async () => {},
+      deleteMailbox: async () => {},
+      isMailboxActive: async (u) => u === "active@example.com",
+      listAliases: async () => [],
+      createAlias: async () => { throw new Error("unused"); },
+      updateAlias: async () => {},
+      deleteAlias: async () => {},
+      createWebmailSsoUrl: (m) => `https://webmail.example.com/?token=ok&m=${m}`,
+      close: async () => {},
+    };
+    const app = createApp({ config, db, tracking, mailer, mailAdmin });
+
+    const setupRes = await app.request("/api/admin/auth/setup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "admin@example.com", password: "supersecurepassword" }),
+    });
+    const sessionCookie = (setupRes.headers.get("set-cookie") || "").split(";")[0];
+
+    // Webmail SSO must be blocked before 2FA is enabled
+    const ssoBlocked = await app.request("/api/admin/mail/webmail/active@example.com", {
+      headers: { Cookie: sessionCookie },
+    });
+    expect(ssoBlocked.status).toBe(403);
+
+    // Initialize & verify 2FA
+    const initRes = await app.request("/api/admin/auth/totp/init", {
+      method: "POST",
+      headers: { Cookie: sessionCookie },
+    });
+    expect(initRes.status).toBe(200);
+    const { secret } = (await initRes.json()) as { secret: string };
+
+    const verifyRes = await app.request("/api/admin/auth/totp/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: sessionCookie },
+      body: JSON.stringify({ code: generateTotpCode(secret) }),
+    });
+    expect(verifyRes.status).toBe(200);
+    const { recoveryCodes } = (await verifyRes.json()) as { recoveryCodes: string[] };
+    expect(recoveryCodes).toHaveLength(8);
+
+    // Webmail SSO now works for active mailbox, and 404s for inactive/missing mailbox
+    const ssoOk = await app.request("/api/admin/mail/webmail/active@example.com", {
+      headers: { Cookie: sessionCookie },
+    });
+    expect(ssoOk.status).toBe(302);
+    expect(ssoOk.headers.get("location")).toContain("https://webmail.example.com/");
+
+    const ssoInactive = await app.request("/api/admin/mail/webmail/disabled@example.com", {
+      headers: { Cookie: sessionCookie },
+    });
+    expect(ssoInactive.status).toBe(404);
+
+    // Login without 2FA code prompts for TOTP; login with recovery code succeeds once
+    const loginChallenge = await app.request("/api/admin/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "admin@example.com", password: "supersecurepassword" }),
+    });
+    expect(await loginChallenge.json()).toEqual({ requiresTotp: true });
+
+    const loginRecovery = await app.request("/api/admin/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "admin@example.com", password: "supersecurepassword", totpCode: recoveryCodes[0] }),
+    });
+    expect(loginRecovery.status).toBe(200);
+
+    // Reusing the same recovery code must fail
+    const loginReplay = await app.request("/api/admin/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "admin@example.com", password: "supersecurepassword", totpCode: recoveryCodes[0] }),
+    });
+    expect(loginReplay.status).toBe(401);
   });
 });

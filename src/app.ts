@@ -6,15 +6,20 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { serveStatic } from "hono/bun";
 import { z } from "zod";
 import {
+  consumeRecoveryCode,
   createAdmin,
   createSession,
+  enableAdminTotp,
   findProjectByApiKey,
   generateApiKey,
   getAdminBySession,
+  getAdminTotpState,
   hasAnyAdmin,
   revokeSession,
+  setPendingTotpSecret,
   verifyAdminCredentials,
 } from "./auth";
+import { buildOtpAuthUri, generateRecoveryCodes, generateTotpSecret, verifyTotpCode } from "./totp";
 import type { AppConfig } from "./config";
 import type { AppDb } from "./db";
 import type { MailAdminDriver } from "./mailadmin/types";
@@ -341,6 +346,7 @@ export function createApp(deps: {
       .object({
         email: z.string().email(),
         password: z.string().min(1),
+        totpCode: z.string().optional(),
       })
       .safeParse(await c.req.json().catch(() => null));
 
@@ -353,6 +359,18 @@ export function createApp(deps: {
       return c.json({ error: "Invalid email or password" }, 401);
     }
 
+    if (admin.totp_enabled) {
+      const code = (body.data.totpCode || "").trim();
+      if (!code) {
+        return c.json({ requiresTotp: true }, 200);
+      }
+      const validTotp = verifyTotpCode(admin.totp_secret, code);
+      const validRecovery = !validTotp && consumeRecoveryCode(deps.db, admin.id, code);
+      if (!validTotp && !validRecovery) {
+        return c.json({ error: "Invalid 2FA code or recovery code", requiresTotp: true }, 401);
+      }
+    }
+
     const token = createSession(deps.db, admin.id);
     setCookie(c, SESSION_COOKIE, token, {
       httpOnly: true,
@@ -362,7 +380,46 @@ export function createApp(deps: {
       maxAge: 60 * 60 * 24 * 14,
     });
 
-    return c.json({ admin });
+    return c.json({
+      admin: {
+        id: admin.id,
+        email: admin.email,
+        name: admin.name,
+        totp_enabled: admin.totp_enabled,
+        created_at: admin.created_at,
+      },
+    });
+  });
+
+  app.post("/api/admin/auth/totp/init", (c) => {
+    const admin = getAdminBySession(deps.db, getCookie(c, SESSION_COOKIE));
+    if (!admin) return c.json({ error: "Unauthorized" }, 401);
+    if (admin.totp_enabled) return c.json({ error: "2FA is already enabled" }, 409);
+
+    const secret = generateTotpSecret();
+    setPendingTotpSecret(deps.db, admin.id, secret);
+    const otpauthUri = buildOtpAuthUri(admin.email, secret, "Mailtrace");
+    return c.json({ secret, otpauthUri });
+  });
+
+  app.post("/api/admin/auth/totp/verify", async (c) => {
+    const admin = getAdminBySession(deps.db, getCookie(c, SESSION_COOKIE));
+    if (!admin) return c.json({ error: "Unauthorized" }, 401);
+
+    const body = z.object({ code: z.string().min(6).max(12) }).safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Enter the 6-digit code from your authenticator app." }, 422);
+
+    const state = getAdminTotpState(deps.db, admin.id);
+    if (!state || !state.totp_secret) {
+      return c.json({ error: "Start 2FA setup first." }, 400);
+    }
+    if (!verifyTotpCode(state.totp_secret, body.data.code)) {
+      return c.json({ error: "Invalid 6-digit authenticator code." }, 422);
+    }
+
+    const recoveryCodes = generateRecoveryCodes(8);
+    enableAdminTotp(deps.db, admin.id, recoveryCodes);
+    return c.json({ ok: true, recoveryCodes });
   });
 
   app.post("/api/admin/auth/logout", (c) => {
@@ -661,17 +718,33 @@ export function createApp(deps: {
   });
 
   app.delete("/api/admin/mail/mailboxes/:username", async (c) => {
+    const admin = getAdminBySession(deps.db, getCookie(c, SESSION_COOKIE));
     try {
-      await deps.mailAdmin.deleteMailbox(decodeURIComponent(c.req.param("username")));
+      await deps.mailAdmin.deleteMailbox(decodeURIComponent(c.req.param("username")), admin?.email || "mailtrace");
       return c.json({ ok: true });
     } catch (err) {
       return c.json({ error: err instanceof Error ? err.message : "Failed to delete mailbox" }, 422);
     }
   });
 
-  app.get("/api/admin/mail/webmail/:mailbox", (c) => {
-    const url = deps.mailAdmin.createWebmailSsoUrl(decodeURIComponent(c.req.param("mailbox")));
+  app.get("/api/admin/mail/webmail/:mailbox", async (c) => {
+    const admin = getAdminBySession(deps.db, getCookie(c, SESSION_COOKIE));
+    if (!admin?.totp_enabled) {
+      return c.json({ error: "Enable 2FA (TOTP) in your account before using Webmail SSO." }, 403);
+    }
+
+    const mailbox = decodeURIComponent(c.req.param("mailbox")).trim().toLowerCase();
+    try {
+      const active = await deps.mailAdmin.isMailboxActive(mailbox);
+      if (!active) return c.json({ error: "Mailbox not found or disabled" }, 404);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : "Failed to verify mailbox" }, 500);
+    }
+
+    const url = deps.mailAdmin.createWebmailSsoUrl(mailbox);
     if (!url) return c.json({ error: "Webmail SSO is not configured" }, 404);
+
+    console.log(`[mailtrace] webmail SSO login as ${mailbox} by ${admin.email} from ${getClientIp(c.req.raw.headers)}`);
     return c.redirect(url, 302);
   });
 

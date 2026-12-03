@@ -25,6 +25,9 @@ function migrate(db: AppDb): void {
       email TEXT NOT NULL UNIQUE,
       name TEXT NOT NULL DEFAULT '',
       password_hash TEXT NOT NULL,
+      totp_secret TEXT NOT NULL DEFAULT '',
+      totp_enabled INTEGER NOT NULL DEFAULT 0,
+      recovery_codes TEXT NOT NULL DEFAULT '[]',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -106,4 +109,19 @@ function migrate(db: AppDb): void {
     CREATE INDEX IF NOT EXISTS idx_events_project_type ON tracking_events(project_id, type, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_links_message ON tracking_links(message_id);
   `);
+
+  // Safe additive migrations for existing SQLite databases
+  const adminCols = db
+    .query<{ name: string }, []>("PRAGMA table_info(admins)")
+    .all()
+    .map((c) => c.name);
+  if (!adminCols.includes("totp_secret")) {
+    db.exec("ALTER TABLE admins ADD COLUMN totp_secret TEXT NOT NULL DEFAULT ''");
+  }
+  if (!adminCols.includes("totp_enabled")) {
+    db.exec("ALTER TABLE admins ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!adminCols.includes("recovery_codes")) {
+    db.exec("ALTER TABLE admins ADD COLUMN recovery_codes TEXT NOT NULL DEFAULT '[]'");
+  }
 }
