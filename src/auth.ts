@@ -109,6 +109,30 @@ export async function verifyAdminCredentials(
   };
 }
 
+/**
+ * Changes an admin's password after checking the current one. Every other session of that
+ * admin is revoked, so a stolen session cookie stops working; `keepSessionToken` stays valid.
+ */
+export async function changeAdminPassword(
+  db: AppDb,
+  adminId: string,
+  currentPassword: string,
+  newPassword: string,
+  keepSessionToken: string,
+): Promise<boolean> {
+  const row = db
+    .query<{ password_hash: string }, [string]>("SELECT password_hash FROM admins WHERE id = ?")
+    .get(adminId);
+  if (!row || !(await Bun.password.verify(currentPassword, row.password_hash))) {
+    return false;
+  }
+
+  const hash = await Bun.password.hash(newPassword, { algorithm: "argon2id" });
+  db.query("UPDATE admins SET password_hash = ? WHERE id = ?").run(hash, adminId);
+  db.query("DELETE FROM sessions WHERE admin_id = ? AND token_hash != ?").run(adminId, sha256(keepSessionToken));
+  return true;
+}
+
 export function setPendingTotpSecret(db: AppDb, adminId: string, secret: string): void {
   db.query("UPDATE admins SET totp_secret = ? WHERE id = ? AND totp_enabled = 0").run(secret, adminId);
 }

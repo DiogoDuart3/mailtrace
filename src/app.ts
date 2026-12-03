@@ -6,6 +6,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { serveStatic } from "hono/bun";
 import { z } from "zod";
 import {
+  changeAdminPassword,
   consumeRecoveryCode,
   createAdmin,
   createSession,
@@ -478,6 +479,44 @@ export function createApp(deps: {
     const recoveryCodes = generateRecoveryCodes(8);
     enableAdminTotp(deps.db, admin.id, recoveryCodes);
     return c.json({ ok: true, recoveryCodes });
+  });
+
+  app.post("/api/admin/auth/password", async (c) => {
+    const sessionToken = getCookie(c, SESSION_COOKIE);
+    const admin = getAdminBySession(deps.db, sessionToken);
+    if (!admin || !sessionToken) return c.json({ error: "Unauthorized" }, 401);
+
+    const body = z
+      .object({
+        currentPassword: z.string().min(1),
+        newPassword: z.string().min(12).max(128),
+      })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) {
+      return c.json({ error: "The new password must have at least 12 characters." }, 422);
+    }
+    if (body.data.newPassword === body.data.currentPassword) {
+      return c.json({ error: "The new password must be different from the current one." }, 422);
+    }
+
+    const limiterKey = `password:${admin.id}`;
+    if (authLimiter.isBlocked(limiterKey)) {
+      return c.json(tooManyAttempts, 429);
+    }
+    const changed = await changeAdminPassword(
+      deps.db,
+      admin.id,
+      body.data.currentPassword,
+      body.data.newPassword,
+      sessionToken,
+    );
+    if (!changed) {
+      authLimiter.fail(limiterKey);
+      return c.json({ error: "The current password is wrong." }, 422);
+    }
+    authLimiter.reset(limiterKey);
+    console.log(`[mailtrace] password changed for ${admin.email} from ${getClientIp(c.req.raw.headers)}`);
+    return c.json({ ok: true });
   });
 
   app.post("/api/admin/auth/logout", (c) => {

@@ -1,4 +1,4 @@
-import { BarChart3, FolderKanban, LogOut, MailSearch, Server, ShieldCheck, X } from "lucide-react";
+import { BarChart3, FolderKanban, KeyRound, LogOut, MailSearch, Server, ShieldCheck, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type AuthStatus, type OverviewData, type Project } from "./api";
 import { MailAdminView } from "./components/MailAdminView";
@@ -107,6 +107,32 @@ export default function App() {
       await loadAuth();
     } catch (err) {
       setTotpModal({ ...totpModal, error: err instanceof Error ? err.message : "Invalid code" });
+    }
+  };
+
+  const [passwordModal, setPasswordModal] = useState<{
+    current: string;
+    next: string;
+    confirm: string;
+    error?: string;
+    done?: boolean;
+  } | null>(null);
+
+  const submitPasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!passwordModal) return;
+    if (passwordModal.next !== passwordModal.confirm) {
+      setPasswordModal({ ...passwordModal, error: "The new passwords do not match." });
+      return;
+    }
+    try {
+      await api("/api/admin/auth/password", {
+        method: "POST",
+        body: JSON.stringify({ currentPassword: passwordModal.current, newPassword: passwordModal.next }),
+      });
+      setPasswordModal({ current: "", next: "", confirm: "", done: true });
+    } catch (err) {
+      setPasswordModal({ ...passwordModal, error: err instanceof Error ? err.message : "Could not change the password" });
     }
   };
 
@@ -259,6 +285,13 @@ export default function App() {
           )}
           <button
             type="button"
+            onClick={() => setPasswordModal({ current: "", next: "", confirm: "" })}
+            className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-800 py-1.5 text-xs text-slate-400 hover:bg-slate-900 hover:text-white"
+          >
+            <KeyRound className="h-3.5 w-3.5" /> Change Password
+          </button>
+          <button
+            type="button"
             onClick={() => void logout()}
             className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-800 py-1.5 text-xs text-slate-400 hover:bg-slate-900 hover:text-white"
           >
@@ -298,6 +331,79 @@ export default function App() {
           {tab === "mailadmin" && <MailAdminView features={auth.features} />}
         </div>
       </main>
+
+      {passwordModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]">
+          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-base font-semibold text-slate-900">Change password</h3>
+              <button type="button" onClick={() => setPasswordModal(null)} className="text-slate-400 hover:text-slate-600">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {passwordModal.done ? (
+              <div className="space-y-4">
+                <p className="text-sm text-emerald-700">Password changed. Your other sessions were signed out.</p>
+                <button
+                  type="button"
+                  onClick={() => setPasswordModal(null)}
+                  className="w-full rounded-lg bg-indigo-600 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+                >
+                  Done
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={(e) => void submitPasswordChange(e)} className="space-y-3">
+                {passwordModal.error && <p className="text-xs text-rose-600">{passwordModal.error}</p>}
+                <div>
+                  <label className="block text-xs font-medium text-slate-600">Current password</label>
+                  <input
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    value={passwordModal.current}
+                    onChange={(e) => setPasswordModal({ ...passwordModal, current: e.target.value })}
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600">New password</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={12}
+                    maxLength={128}
+                    autoComplete="new-password"
+                    placeholder="At least 12 characters"
+                    value={passwordModal.next}
+                    onChange={(e) => setPasswordModal({ ...passwordModal, next: e.target.value })}
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600">Repeat new password</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={12}
+                    maxLength={128}
+                    autoComplete="new-password"
+                    value={passwordModal.confirm}
+                    onChange={(e) => setPasswordModal({ ...passwordModal, confirm: e.target.value })}
+                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="w-full rounded-lg bg-indigo-600 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+                >
+                  Change password
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
 
       {totpModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]">

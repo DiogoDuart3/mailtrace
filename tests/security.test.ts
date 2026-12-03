@@ -151,3 +151,62 @@ describe("login throttling", () => {
     expect(limiter.isBlocked("k", 1001)).toBe(false);
   });
 });
+
+describe("password change", () => {
+  function changePassword(
+    app: ReturnType<typeof createSecureApp>["app"],
+    cookie: string,
+    currentPassword: string,
+    newPassword: string,
+  ) {
+    return app.request("/api/admin/auth/password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+  }
+
+  test("needs a session", async () => {
+    const { app } = createSecureApp();
+    await setupAdmin(app);
+    expect((await changePassword(app, "", "supersecurepassword", "a-brand-new-password")).status).toBe(401);
+  });
+
+  test("works before 2FA is set up, so a temporary password can be replaced right away", async () => {
+    const { app } = createSecureApp();
+    const cookie = await setupAdmin(app);
+    expect((await changePassword(app, cookie, "supersecurepassword", "a-brand-new-password")).status).toBe(200);
+  });
+
+  test("checks the current password and the new password length", async () => {
+    const { app } = createSecureApp();
+    const cookie = await setupAdmin(app);
+    expect((await changePassword(app, cookie, "wrong-password", "a-brand-new-password")).status).toBe(422);
+    expect((await changePassword(app, cookie, "supersecurepassword", "short")).status).toBe(422);
+    expect((await changePassword(app, cookie, "supersecurepassword", "supersecurepassword")).status).toBe(422);
+    expect((await login(app, "admin@example.com", "supersecurepassword")).status).toBe(200);
+  });
+
+  test("replaces the password and signs out the other sessions only", async () => {
+    const { app } = createSecureApp({ REQUIRE_2FA: "false" });
+    const cookie = await setupAdmin(app);
+    const other = await login(app, "admin@example.com", "supersecurepassword");
+    const otherCookie = (other.headers.get("set-cookie") || "").split(";")[0];
+
+    expect((await changePassword(app, cookie, "supersecurepassword", "a-brand-new-password")).status).toBe(200);
+
+    expect((await login(app, "admin@example.com", "supersecurepassword")).status).toBe(401);
+    expect((await login(app, "admin@example.com", "a-brand-new-password")).status).toBe(200);
+    expect((await app.request("/api/admin/projects", { headers: { Cookie: cookie } })).status).toBe(200);
+    expect((await app.request("/api/admin/projects", { headers: { Cookie: otherCookie } })).status).toBe(401);
+  });
+
+  test("locks after repeated wrong current passwords", async () => {
+    const { app } = createSecureApp();
+    const cookie = await setupAdmin(app);
+    for (let i = 0; i < 10; i++) {
+      expect((await changePassword(app, cookie, "wrong-password", "a-brand-new-password")).status).toBe(422);
+    }
+    expect((await changePassword(app, cookie, "supersecurepassword", "a-brand-new-password")).status).toBe(429);
+  });
+});
