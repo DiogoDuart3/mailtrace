@@ -6,6 +6,7 @@ export interface AuthStatus {
     mailAdminConfigured: boolean;
     mailAdminDriver: string;
     webmailSsoConfigured: boolean;
+    require2fa: boolean;
     smtpRelayEnabled: boolean;
     smtpRelayPort: number;
     smtpUpstreamConfigured: boolean;

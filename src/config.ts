@@ -9,6 +9,7 @@ export interface AppConfig {
   databasePath: string;
   adminEmail: string;
   adminPassword: string;
+  require2fa: boolean;
   smtpUpstream: {
     host: string;
     port: number;
@@ -61,6 +62,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     databasePath: env.DATABASE_PATH || "./data/mailtrace.sqlite",
     adminEmail: (env.ADMIN_EMAIL || "").trim().toLowerCase(),
     adminPassword: env.ADMIN_PASSWORD || "",
+    require2fa: parseBool(env.REQUIRE_2FA, true),
     smtpUpstream: {
       host: env.SMTP_UPSTREAM_HOST || "",
       port: Number(env.SMTP_UPSTREAM_PORT || 587),

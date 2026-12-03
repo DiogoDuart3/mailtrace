@@ -2,16 +2,19 @@ services:
   mailtrace:
     build: .
     restart: unless-stopped
-    ports:
-      - "3000:3000"
-      # Optional: expose built-in SMTP relay to your private network / apps
-      - "2525:2525"
+    # Behind a reverse proxy (Coolify, Traefik, Caddy) the app only needs to be reachable on 3000.
+    # Uncomment to publish directly on the host:
+    # ports:
+    #   - "3000:3000"
+    #   - "2525:2525" # built-in SMTP relay
+    expose:
+      - "3000"
     environment:
       APP_URL: ${APP_URL:-http://localhost:3000}
       TRACKING_URL: ${TRACKING_URL:-}
       APP_SECRET: ${APP_SECRET:-change-me-in-production}
       DATABASE_PATH: /data/mailtrace.sqlite
-      SMTP_RELAY_ENABLED: ${SMTP_RELAY_ENABLED:-true}
+      SMTP_RELAY_ENABLED: ${SMTP_RELAY_ENABLED:-false}
       SMTP_RELAY_PORT: 2525
       SMTP_UPSTREAM_HOST: ${SMTP_UPSTREAM_HOST:-}
       SMTP_UPSTREAM_PORT: ${SMTP_UPSTREAM_PORT:-587}
@@ -26,6 +29,9 @@ services:
       VMAIL_DB_PASSWORD: ${VMAIL_DB_PASSWORD:-}
       WEBMAIL_URL: ${WEBMAIL_URL:-}
       WEBMAIL_SSO_SECRET: ${WEBMAIL_SSO_SECRET:-}
+      REQUIRE_2FA: ${REQUIRE_2FA:-true}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
     volumes:
       - mailtrace-data:/data
       # Uncomment if connecting to host iRedMail PostgreSQL over Unix socket:

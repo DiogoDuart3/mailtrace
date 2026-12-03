@@ -1,0 +1,44 @@
+# Same as ../docker-compose.yml, for a host that also runs iRedMail (PostgreSQL backend).
+# Mail admin is on by default and talks to the host database over its Unix socket.
+services:
+  mailtrace:
+    build:
+      context: ..
+    restart: unless-stopped
+    # Behind a reverse proxy (Coolify, Traefik, Caddy) the app only needs to be reachable on 3000.
+    # Uncomment to publish directly on the host:
+    # ports:
+    #   - "3000:3000"
+    #   - "2525:2525" # built-in SMTP relay
+    expose:
+      - "3000"
+    environment:
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      TRACKING_URL: ${TRACKING_URL:-}
+      APP_SECRET: ${APP_SECRET:-change-me-in-production}
+      DATABASE_PATH: /data/mailtrace.sqlite
+      SMTP_RELAY_ENABLED: ${SMTP_RELAY_ENABLED:-false}
+      SMTP_RELAY_PORT: 2525
+      SMTP_UPSTREAM_HOST: ${SMTP_UPSTREAM_HOST:-}
+      SMTP_UPSTREAM_PORT: ${SMTP_UPSTREAM_PORT:-587}
+      SMTP_UPSTREAM_SECURE: ${SMTP_UPSTREAM_SECURE:-false}
+      SMTP_UPSTREAM_USER: ${SMTP_UPSTREAM_USER:-}
+      SMTP_UPSTREAM_PASS: ${SMTP_UPSTREAM_PASS:-}
+      SMTP_DEFAULT_FROM: ${SMTP_DEFAULT_FROM:-noreply@example.com}
+      # Optional iRedMail Mail Server Admin integration
+      VMAIL_DB_HOST: ${VMAIL_DB_HOST:-/var/run/postgresql}
+      VMAIL_DB_DATABASE: ${VMAIL_DB_DATABASE:-vmail}
+      VMAIL_DB_USERNAME: ${VMAIL_DB_USERNAME:-mailpanel}
+      VMAIL_DB_PASSWORD: ${VMAIL_DB_PASSWORD:-}
+      WEBMAIL_URL: ${WEBMAIL_URL:-}
+      WEBMAIL_SSO_SECRET: ${WEBMAIL_SSO_SECRET:-}
+      REQUIRE_2FA: ${REQUIRE_2FA:-true}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    volumes:
+      - mailtrace-data:/data
+      # iRedMail PostgreSQL on the same host, over its Unix socket
+      - /var/run/postgresql:/var/run/postgresql
+
+volumes:
+  mailtrace-data:

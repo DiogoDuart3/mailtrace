@@ -16,6 +16,7 @@ function createTestContext() {
     APP_SECRET: "test-secret-1234567890",
     DATABASE_PATH: ":memory:",
     SMTP_RELAY_ENABLED: "false",
+    REQUIRE_2FA: "false",
   });
   const db = createDatabase(":memory:");
   const tracking = new TrackingService(db, config);

@@ -50,11 +50,19 @@ export default function App() {
     void loadAuth();
   }, []);
 
+  const totpSetupRequired = Boolean(auth?.authenticated && auth.features.require2fa && !auth.admin?.totp_enabled);
+
   useEffect(() => {
-    if (auth?.authenticated) {
+    if (auth?.authenticated && !totpSetupRequired) {
       void loadDashboardData(selectedProjectId);
     }
-  }, [auth?.authenticated, selectedProjectId]);
+  }, [auth?.authenticated, totpSetupRequired, selectedProjectId]);
+
+  useEffect(() => {
+    if (totpSetupRequired && !totpModal) {
+      void startTotpSetup();
+    }
+  }, [totpSetupRequired]);
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -104,6 +112,7 @@ export default function App() {
 
   const logout = async () => {
     await api("/api/admin/auth/logout", { method: "POST" });
+    setTotpModal(null);
     await loadAuth();
   };
 
@@ -295,10 +304,19 @@ export default function App() {
           <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-base font-semibold text-slate-900">Enable 2FA (TOTP)</h3>
-              <button type="button" onClick={() => setTotpModal(null)} className="text-slate-400 hover:text-slate-600">
-                <X className="h-4 w-4" />
-              </button>
+              {totpSetupRequired && !totpModal.recoveryCodes ? (
+                <button type="button" onClick={() => void logout()} className="text-xs text-slate-400 hover:text-slate-600">
+                  Sign out
+                </button>
+              ) : (
+                <button type="button" onClick={() => setTotpModal(null)} className="text-slate-400 hover:text-slate-600">
+                  <X className="h-4 w-4" />
+                </button>
+              )}
             </div>
+            {totpSetupRequired && !totpModal.recoveryCodes && (
+              <p className="mb-4 text-sm text-slate-600">This dashboard requires two-factor authentication. Set it up to continue.</p>
+            )}
             {totpModal.recoveryCodes ? (
               <div className="space-y-4">
                 <p className="text-sm text-emerald-700">

@@ -111,6 +111,16 @@ WEBMAIL_URL=https://webmail.yourdomain.com
 WEBMAIL_SSO_SECRET=your-sso-secret
 ```
 
+On a host that runs iRedMail, [`deploy/docker-compose.iredmail.yml`](./deploy/docker-compose.iredmail.yml) already mounts the PostgreSQL socket.
+
+Give Mailtrace its own PostgreSQL role instead of `vmailadmin`: it needs `SELECT, INSERT, UPDATE, DELETE` on `mailbox`, `alias`, `forwardings` and `alias_domain`, `SELECT, DELETE` on `used_quota`, `SELECT, INSERT` on `deleted_mailboxes`, `SELECT` on `domain`, and `USAGE` on the sequences.
+
+Every admin must set up TOTP 2FA before the dashboard opens (`REQUIRE_2FA=true`, the default). Logins are throttled per client and per account.
+
+### Roundcube Webmail SSO
+
+The **Webmail** button logs you into Roundcube as that mailbox, without its password. It uses the plugin in [`integrations/roundcube/mailpanel_sso`](./integrations/roundcube/mailpanel_sso/mailpanel_sso.php) and a Dovecot master user; the header of the plugin explains the setup. Links are signed with `WEBMAIL_SSO_SECRET`, expire after 60 seconds and work once.
+
 ## Cloudflare Workers + Cloudflare Email Sending (`@mailtrace/cloudflare`)
 
 Want a serverless version on Cloudflare Workers using **Cloudflare Email Sending** (`send_email` binding) and **Cloudflare D1**?

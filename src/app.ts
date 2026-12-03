@@ -87,6 +87,42 @@ function getClientIp(headers: Headers): string {
   return headers.get("x-real-ip")?.trim() || "";
 }
 
+/**
+ * Small in-memory limiter for credential endpoints: after `max` failures inside
+ * `windowMs`, the key is blocked until the window passes. Successful logins reset it.
+ */
+export class FailureLimiter {
+  private readonly failures = new Map<string, { count: number; resetAt: number }>();
+
+  constructor(
+    private readonly max = 10,
+    private readonly windowMs = 15 * 60 * 1000,
+  ) {}
+
+  isBlocked(key: string, now = Date.now()): boolean {
+    const entry = this.failures.get(key);
+    if (!entry) return false;
+    if (entry.resetAt <= now) {
+      this.failures.delete(key);
+      return false;
+    }
+    return entry.count >= this.max;
+  }
+
+  fail(key: string, now = Date.now()): void {
+    const entry = this.failures.get(key);
+    if (!entry || entry.resetAt <= now) {
+      this.failures.set(key, { count: 1, resetAt: now + this.windowMs });
+      return;
+    }
+    entry.count += 1;
+  }
+
+  reset(key: string): void {
+    this.failures.delete(key);
+  }
+}
+
 export function createApp(deps: {
   config: AppConfig;
   db: AppDb;
@@ -96,6 +132,10 @@ export function createApp(deps: {
 }) {
   const app = new Hono();
   const isSecureCookie = deps.config.appUrl.startsWith("https://");
+  const authLimiter = new FailureLimiter();
+  // Client IPs come from proxy headers and can be spoofed, so also cap failures per account.
+  const accountLimiter = new FailureLimiter(30);
+  const tooManyAttempts = { error: "Too many failed attempts. Try again in 15 minutes." };
 
   app.get("/health", (c) =>
     c.json({
@@ -302,6 +342,7 @@ export function createApp(deps: {
         mailAdminConfigured: deps.mailAdmin.isConfigured(),
         mailAdminDriver: deps.mailAdmin.driverName,
         webmailSsoConfigured: Boolean(deps.config.webmail.url && deps.config.webmail.ssoSecret),
+        require2fa: deps.config.require2fa,
         smtpRelayEnabled: deps.config.smtpRelay.enabled,
         smtpRelayPort: deps.config.smtpRelay.port,
         smtpUpstreamConfigured: deps.mailer.isConfigured(),
@@ -354,8 +395,16 @@ export function createApp(deps: {
       return c.json({ error: "Invalid credentials" }, 401);
     }
 
+    const accountKey = `login:${body.data.email.trim().toLowerCase()}`;
+    const limiterKey = `${accountKey}:${getClientIp(c.req.raw.headers)}`;
+    if (authLimiter.isBlocked(limiterKey) || accountLimiter.isBlocked(accountKey)) {
+      return c.json(tooManyAttempts, 429);
+    }
+
     const admin = await verifyAdminCredentials(deps.db, body.data.email, body.data.password);
     if (!admin) {
+      authLimiter.fail(limiterKey);
+      accountLimiter.fail(accountKey);
       return c.json({ error: "Invalid email or password" }, 401);
     }
 
@@ -367,10 +416,13 @@ export function createApp(deps: {
       const validTotp = verifyTotpCode(admin.totp_secret, code);
       const validRecovery = !validTotp && consumeRecoveryCode(deps.db, admin.id, code);
       if (!validTotp && !validRecovery) {
+        authLimiter.fail(limiterKey);
+        accountLimiter.fail(accountKey);
         return c.json({ error: "Invalid 2FA code or recovery code", requiresTotp: true }, 401);
       }
     }
 
+    authLimiter.reset(limiterKey);
     const token = createSession(deps.db, admin.id);
     setCookie(c, SESSION_COOKIE, token, {
       httpOnly: true,
@@ -413,9 +465,15 @@ export function createApp(deps: {
     if (!state || !state.totp_secret) {
       return c.json({ error: "Start 2FA setup first." }, 400);
     }
+    const totpKey = `totp-setup:${admin.id}`;
+    if (authLimiter.isBlocked(totpKey)) {
+      return c.json(tooManyAttempts, 429);
+    }
     if (!verifyTotpCode(state.totp_secret, body.data.code)) {
+      authLimiter.fail(totpKey);
       return c.json({ error: "Invalid 6-digit authenticator code." }, 422);
     }
+    authLimiter.reset(totpKey);
 
     const recoveryCodes = generateRecoveryCodes(8);
     enableAdminTotp(deps.db, admin.id, recoveryCodes);
@@ -438,6 +496,9 @@ export function createApp(deps: {
     const admin = getAdminBySession(deps.db, getCookie(c, SESSION_COOKIE));
     if (!admin) {
       return c.json({ error: "Unauthorized" }, 401);
+    }
+    if (deps.config.require2fa && !admin.totp_enabled) {
+      return c.json({ error: "Set up 2FA (TOTP) before using the dashboard.", totpRequired: true }, 403);
     }
     return next();
   });
