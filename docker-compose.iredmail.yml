@@ -1,9 +1,8 @@
-# Same as ../docker-compose.yml, for a host that also runs iRedMail (PostgreSQL backend).
+# Same as docker-compose.yml, for a host that also runs iRedMail (PostgreSQL backend).
 # Mail admin is on by default and talks to the host database over its Unix socket.
 services:
   mailtrace:
-    build:
-      context: ..
+    build: .
     restart: unless-stopped
     # Behind a reverse proxy (Coolify, Traefik, Caddy) the app only needs to be reachable on 3000.
     # Uncomment to publish directly on the host:

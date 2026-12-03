@@ -111,7 +111,7 @@ WEBMAIL_URL=https://webmail.yourdomain.com
 WEBMAIL_SSO_SECRET=your-sso-secret
 ```
 
-On a host that runs iRedMail, [`deploy/docker-compose.iredmail.yml`](./deploy/docker-compose.iredmail.yml) already mounts the PostgreSQL socket.
+On a host that runs iRedMail, [`docker-compose.iredmail.yml`](./docker-compose.iredmail.yml) already mounts the PostgreSQL socket.
 
 Give Mailtrace its own PostgreSQL role instead of `vmailadmin`: it needs `SELECT, INSERT, UPDATE, DELETE` on `mailbox`, `alias`, `forwardings` and `alias_domain`, `SELECT, DELETE` on `used_quota`, `SELECT, INSERT` on `deleted_mailboxes`, `SELECT` on `domain`, and `USAGE` on the sequences.
 
