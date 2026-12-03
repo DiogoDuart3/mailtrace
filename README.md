@@ -22,6 +22,12 @@ Use one Mailtrace instance across all your apps and projects to know **who recei
 ### Multi-Project API Keys & Quick Integration
 ![Mailtrace Projects](./docs/screenshots/projects.png)
 
+### Mail Server Admin (Mailboxes, Aliases, Domains & Webmail SSO)
+![Mailtrace Mail Server Admin](./docs/screenshots/mail-server.png)
+
+### Forwarding & Redirects Management
+![Mailtrace Forwarding Modal](./docs/screenshots/mail-forwarding.png)
+
 ## Features
 
 - **Multi-Project Email Tracking**: Create a project per app with isolated API keys (`mt_live_...`), metrics, and webhook streams.
