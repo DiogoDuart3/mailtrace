@@ -739,6 +739,7 @@ export function createApp(deps: {
   const webDistDir = join(process.cwd(), "dist", "web");
   if (existsSync(webDistDir)) {
     app.use("/assets/*", serveStatic({ root: "./dist/web" }));
+    app.use("/logo.jpg", serveStatic({ root: "./dist/web" }));
     app.get("*", async (c) => {
       const indexFile = Bun.file(join(webDistDir, "index.html"));
       if (await indexFile.exists()) {

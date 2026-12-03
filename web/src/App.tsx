@@ -75,9 +75,7 @@ export default function App() {
       <div className="flex min-h-screen items-center justify-center bg-slate-950 p-4">
         <form onSubmit={handleAuthSubmit} className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-8 shadow-2xl">
           <div className="flex items-center gap-2.5 text-white">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600">
-              <Mail className="h-5 w-5" />
-            </div>
+            <img src="/logo.jpg" alt="Mailtrace" className="h-10 w-10 rounded-xl object-cover shadow-md" />
             <div>
               <h1 className="text-lg font-semibold leading-tight">Mailtrace</h1>
               <p className="text-xs text-slate-400">
@@ -152,9 +150,7 @@ export default function App() {
     <div className="flex min-h-screen bg-slate-50">
       <aside className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-slate-950 text-slate-300">
         <div className="flex items-center gap-2.5 border-b border-slate-800 px-5 py-4 text-white">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600">
-            <Mail className="h-4 w-4" />
-          </div>
+          <img src="/logo.jpg" alt="Mailtrace" className="h-8 w-8 rounded-lg object-cover" />
           <span className="text-base font-semibold tracking-tight">Mailtrace</span>
         </div>
 

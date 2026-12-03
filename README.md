@@ -1,4 +1,8 @@
-# Mailtrace
+<p align="center">
+  <img src="./docs/logo.jpg" alt="Mailtrace Mascot" width="140" style="border-radius: 24px;" />
+</p>
+
+<h1 align="center">Mailtrace</h1>
 
 **Self-hosted, open-source email tracking, SMTP/HTTP relay, and mail server admin panel** in a single lightweight Docker container.
 
