@@ -1,4 +1,5 @@
 import {
+  ArrowRight,
   AtSign,
   ExternalLink,
   Forward,
@@ -545,7 +546,9 @@ WEBMAIL_SSO_SECRET=your-sso-secret`}
                   <td className="px-4 py-3 font-medium text-slate-900">{d.domain}</td>
                   <td className="px-4 py-3 text-slate-600">{d.mailboxCount}</td>
                   <td className="px-4 py-3 text-slate-600">{d.aliasCount}</td>
-                  <td className="px-4 py-3 text-slate-600">{d.catchAll.join(", ") || "—"}</td>
+                  <td className="px-4 py-3">
+                    <CatchAllStatus domain={d} />
+                  </td>
                   <td className="px-4 py-3 text-slate-600">{d.defaultQuotaMb} MB</td>
                   <td className="px-4 py-3 text-right">
                     <button
@@ -684,8 +687,15 @@ WEBMAIL_SSO_SECRET=your-sso-secret`}
 
             {modal.kind === "catch-all" && (
               <div>
+                <div className="mb-3">
+                  <CatchAllStatus domain={modal.domain} />
+                </div>
+                <p className="mb-3 text-xs text-slate-500">
+                  Email sent to any address at {modal.domain.domain} that is not a mailbox or alias goes to these
+                  addresses. Addresses with a <code>+</code> tag are not caught.
+                </p>
                 <label className="block text-xs font-medium text-slate-600">
-                  Deliver unmatched domain emails to (leave empty to disable)
+                  Deliver to (comma-separated, leave empty to turn catch-all off)
                 </label>
                 <input
                   type="text"
@@ -715,6 +725,39 @@ WEBMAIL_SSO_SECRET=your-sso-secret`}
           </form>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Shows whether a domain's catch-all is on, and where the mail goes. */
+function CatchAllStatus({ domain }: { domain: MailDomain }) {
+  if (domain.catchAll.length === 0) {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-500">
+        <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+        Off
+      </span>
+    );
+  }
+
+  const working = domain.active;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span
+        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+          working ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200" : "bg-amber-50 text-amber-700 ring-1 ring-amber-200"
+        }`}
+        title={working ? "Catch-all is active" : "The domain is inactive, so the catch-all does not deliver"}
+      >
+        <span className={`h-1.5 w-1.5 rounded-full ${working ? "bg-emerald-500" : "bg-amber-500"}`} />
+        {working ? "On" : "Domain inactive"}
+      </span>
+      <ArrowRight className="h-3.5 w-3.5 text-slate-400" aria-label="delivers to" />
+      {domain.catchAll.map((target) => (
+        <span key={target} className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-800">
+          {target}
+        </span>
+      ))}
     </div>
   );
 }
