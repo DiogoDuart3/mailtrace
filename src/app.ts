@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Hono } from "hono";
+import QRCode from "qrcode";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { serveStatic } from "hono/bun";
 import { z } from "zod";
@@ -444,7 +445,7 @@ export function createApp(deps: {
     });
   });
 
-  app.post("/api/admin/auth/totp/init", (c) => {
+  app.post("/api/admin/auth/totp/init", async (c) => {
     const admin = getAdminBySession(deps.db, getCookie(c, SESSION_COOKIE));
     if (!admin) return c.json({ error: "Unauthorized" }, 401);
     if (admin.totp_enabled) return c.json({ error: "2FA is already enabled" }, 409);
@@ -452,7 +453,8 @@ export function createApp(deps: {
     const secret = generateTotpSecret();
     setPendingTotpSecret(deps.db, admin.id, secret);
     const otpauthUri = buildOtpAuthUri(admin.email, secret, "Mailtrace");
-    return c.json({ secret, otpauthUri });
+    const qrSvg = await QRCode.toString(otpauthUri, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
+    return c.json({ secret, otpauthUri, qrSvg });
   });
 
   app.post("/api/admin/auth/totp/verify", async (c) => {

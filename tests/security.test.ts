@@ -87,7 +87,8 @@ describe("mandatory 2FA", () => {
     expect(statusBody.features.require2fa).toBe(true);
 
     const init = await app.request("/api/admin/auth/totp/init", { method: "POST", headers: { Cookie: cookie } });
-    const { secret } = (await init.json()) as { secret: string };
+    const { secret, qrSvg } = (await init.json()) as { secret: string; qrSvg: string };
+    expect(qrSvg.startsWith("<svg")).toBe(true);
     const verify = await app.request("/api/admin/auth/totp/verify", {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: cookie },

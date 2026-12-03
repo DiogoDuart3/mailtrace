@@ -27,6 +27,7 @@ export default function App() {
   const [totpModal, setTotpModal] = useState<{
     secret: string;
     otpauthUri: string;
+    qrSvg: string;
     code: string;
     recoveryCodes?: string[];
     error?: string;
@@ -91,8 +92,10 @@ export default function App() {
   };
 
   const startTotpSetup = async () => {
-    const res = await api<{ secret: string; otpauthUri: string }>("/api/admin/auth/totp/init", { method: "POST" });
-    setTotpModal({ secret: res.secret, otpauthUri: res.otpauthUri, code: "" });
+    const res = await api<{ secret: string; otpauthUri: string; qrSvg: string }>("/api/admin/auth/totp/init", {
+      method: "POST",
+    });
+    setTotpModal({ secret: res.secret, otpauthUri: res.otpauthUri, qrSvg: res.qrSvg, code: "" });
   };
 
   const verifyTotpSetup = async (e: React.FormEvent) => {
@@ -444,11 +447,18 @@ export default function App() {
             ) : (
               <form onSubmit={verifyTotpSetup} className="space-y-4">
                 <p className="text-xs text-slate-600">
-                  Add this secret key to your authenticator app (1Password, Apple Passwords, Google Authenticator, or
+                  Scan this QR code with your authenticator app (1Password, Apple Passwords, Google Authenticator, or
                   Authy), then enter the 6-digit code below.
                 </p>
+                <a href={totpModal.otpauthUri} className="mx-auto block w-48" title="Open in an authenticator app on this device">
+                  <img
+                    src={`data:image/svg+xml;utf8,${encodeURIComponent(totpModal.qrSvg)}`}
+                    alt="QR code for your authenticator app"
+                    className="h-48 w-48 rounded-lg border border-slate-200"
+                  />
+                </a>
                 <div className="rounded-lg bg-slate-100 p-3">
-                  <div className="text-[11px] font-medium text-slate-500">Secret Key (Base32)</div>
+                  <div className="text-[11px] font-medium text-slate-500">Can't scan? Enter this key (Base32)</div>
                   <code className="mt-1 block break-all font-mono text-xs font-semibold text-slate-900">
                     {totpModal.secret}
                   </code>
