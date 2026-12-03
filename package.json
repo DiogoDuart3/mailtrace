@@ -1,0 +1,40 @@
+{
+  "name": "mailtrace",
+  "version": "0.1.0",
+  "description": "Self-hosted open-source email tracking (opens, clicks, deliveries), SMTP/HTTP relay, and mail server admin panel.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "bun run --watch src/index.ts",
+    "dev:web": "vite --config web/vite.config.ts",
+    "build:web": "vite build --config web/vite.config.ts",
+    "build": "bun run build:web",
+    "start": "bun run src/index.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "hono": "^4.7.10",
+    "lucide-react": "^0.511.0",
+    "mailparser": "^3.7.2",
+    "nodemailer": "^7.0.3",
+    "postgres": "^3.4.5",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "smtp-server": "^3.13.6",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.7",
+    "@types/bun": "^1.2.13",
+    "@types/mailparser": "^3.4.4",
+    "@types/nodemailer": "^6.4.17",
+    "@types/react": "^19.1.4",
+    "@types/react-dom": "^19.1.5",
+    "@types/smtp-server": "latest",
+    "@vitejs/plugin-react": "^4.5.0",
+    "tailwindcss": "^4.1.7",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}

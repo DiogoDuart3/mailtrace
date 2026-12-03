@@ -1,0 +1,35 @@
+services:
+  mailtrace:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+      # Optional: expose built-in SMTP relay to your private network / apps
+      - "2525:2525"
+    environment:
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      TRACKING_URL: ${TRACKING_URL:-}
+      APP_SECRET: ${APP_SECRET:-change-me-in-production}
+      DATABASE_PATH: /data/mailtrace.sqlite
+      SMTP_RELAY_ENABLED: ${SMTP_RELAY_ENABLED:-true}
+      SMTP_RELAY_PORT: 2525
+      SMTP_UPSTREAM_HOST: ${SMTP_UPSTREAM_HOST:-}
+      SMTP_UPSTREAM_PORT: ${SMTP_UPSTREAM_PORT:-587}
+      SMTP_UPSTREAM_SECURE: ${SMTP_UPSTREAM_SECURE:-false}
+      SMTP_UPSTREAM_USER: ${SMTP_UPSTREAM_USER:-}
+      SMTP_UPSTREAM_PASS: ${SMTP_UPSTREAM_PASS:-}
+      SMTP_DEFAULT_FROM: ${SMTP_DEFAULT_FROM:-noreply@example.com}
+      # Optional iRedMail Mail Server Admin integration
+      VMAIL_DB_HOST: ${VMAIL_DB_HOST:-}
+      VMAIL_DB_DATABASE: ${VMAIL_DB_DATABASE:-vmail}
+      VMAIL_DB_USERNAME: ${VMAIL_DB_USERNAME:-mailpanel}
+      VMAIL_DB_PASSWORD: ${VMAIL_DB_PASSWORD:-}
+      WEBMAIL_URL: ${WEBMAIL_URL:-}
+      WEBMAIL_SSO_SECRET: ${WEBMAIL_SSO_SECRET:-}
+    volumes:
+      - mailtrace-data:/data
+      # Uncomment if connecting to host iRedMail PostgreSQL over Unix socket:
+      # - /var/run/postgresql:/var/run/postgresql
+
+volumes:
+  mailtrace-data:
